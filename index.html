@@ -166,6 +166,14 @@ async function danhSach(){
 const KPI = {"Sales Executive":["Doanh số (triệu đồng)",500],"Marketing Executive":["Khách hàng tiềm năng",200],"HR Executive":["Vị trí tuyển đúng hạn",10],"Accountant":["Báo cáo đúng hạn",20],"IT Developer":["Đầu việc hoàn thành",40]};
 // Chưa có đánh giá thì lấy KPI theo chức danh
 const macDinh = n => { const [mo_ta_kpi,chi_tieu]=KPI[n.chuc_danh]||["",null]; return {mo_ta_kpi,chi_tieu}; };
+// Gợi ý KPI theo chức danh: [tên, mức chỉ tiêu]. Chỉ tiêu càng cao càng tốt.
+const GOI_Y = {
+  "Sales Executive":[["Doanh số (triệu đồng)",500],["Số khách hàng mới",20],["Số hợp đồng tái tục",10]],
+  "Marketing Executive":[["Khách hàng tiềm năng",200],["Số bài nội dung đã đăng",40],["Lượt tương tác (nghìn)",50]],
+  "HR Executive":[["Vị trí tuyển đúng hạn",10],["Số buổi đào tạo đã tổ chức",6],["Tỷ lệ hồ sơ nhân sự đầy đủ (%)",100]],
+  "Accountant":[["Báo cáo đúng hạn",20],["Tỷ lệ chứng từ chính xác (%)",100],["Công nợ thu hồi (triệu đồng)",300]],
+  "IT Developer":[["Đầu việc hoàn thành",40],["Số lỗi đã xử lý",30],["Tỷ lệ hệ thống hoạt động ổn định (%)",99]]
+};
 const COT = [["mo_ta_kpi","Chỉ tiêu KPI"],["chi_tieu","Mức chỉ tiêu"],["thuc_te","Kết quả thực tế"],["chat_luong","Chất lượng"],["tien_do","Tiến độ"],["lam_viec_nhom","Làm việc nhóm"],["nhan_xet","Nhận xét, dẫn chứng"]];
 // Danh sách chỉ công bố điểm khi đã có phản hồi
 const coPH = n => !!mot(danhGia(n)?.feedbacks)?.noi_dung;
@@ -232,6 +240,7 @@ function chiTiet(id){
   <h1>${e(n.ho_ten)} (${e(n.ma_nv)})</h1><p>${e(n.chuc_danh)}, ${e(n.phong_ban)}. Kỳ ${KY}</p>
   <div class="buoc">${[["1. Nhập dữ liệu",v.id],["2. Tính điểm",v.tong_diem!=null],["3. Phản hồi AI",f?.noi_dung],["4. Gửi HR",cho||duyet],["5. HR phê duyệt",duyet]].map(([t,x])=>`<span class="${x?"xong":""}">${t}</span>`).join("")}</div>
   <section class="an-in"><h2>Dữ liệu đánh giá</h2><form id="dg" autocomplete="off">
+  ${sua?`<label>Gợi ý KPI<select id="goiy"><option value="">Chọn KPI cho vị trí ${e(n.chuc_danh)}</option>${(GOI_Y[n.chuc_danh]||[]).map(([t,m],i)=>`<option value="${i}">${e(t)}, chỉ tiêu ${m}</option>`).join("")}</select></label>`:""}
   <label>Chỉ tiêu KPI<input name="mo_ta_kpi" value="${e(v.mo_ta_kpi)}" required ${sua?"":"disabled"}></label>
   <div class="luoi">${o("chi_tieu","Mức chỉ tiêu")}${o("thuc_te","Kết quả thực tế")}${o("chat_luong","Chất lượng (0-100)",100)}${o("tien_do","Tiến độ (0-100)",100)}${o("lam_viec_nhom","Làm việc nhóm (0-100)",100)}</div>
   <label>Nhận xét, dẫn chứng của quản lý<textarea name="nhan_xet" ${sua?"":"disabled"}>${e(v.nhan_xet)}</textarea></label>
@@ -252,6 +261,9 @@ function chiTiet(id){
   ${duyet?`<p>HR đã phê duyệt ngày ${new Date(f.ngay_duyet).toLocaleDateString("vi-VN")}. ${quanly?"":`<button id="in">Xuất PDF</button>`}</p>`:""}</section>`;
   document.querySelectorAll("textarea").forEach(t=>t.style.height=Math.max(110,t.scrollHeight+4)+"px");
   scrollTo(0,0);
+  if($("#goiy")) $("#goiy").onchange=ev=>{
+    const g=GOI_Y[n.chuc_danh]?.[ev.target.value]; if(!g) return;
+    const f=$("#dg").elements; f.mo_ta_kpi.value=g[0]; f.chi_tieu.value=g[1]; f.thuc_te.value=""; };
   const lai = async () => { await danhSach(); chiTiet(id); };
   $("#ve").onclick=danhSach;
   if($("#in")) $("#in").onclick=()=>print();
