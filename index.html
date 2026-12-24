@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Đánh giá hiệu suất | Sao Việt Digital</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#152238;--blue:#1d4ed8;--line:#d5dbe6;--bg:#f3f5f9;--gold:#f2b705}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 "Be Vietnam Pro",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--ink);color:#fff;padding:12px 20px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:4px solid var(--gold)}
+main{max-width:920px;margin:auto;padding:20px}
+section{background:#fff;border:1px solid var(--line);border-radius:6px;padding:18px;margin-bottom:18px;overflow-x:auto}
+h1,h2,h3{line-height:1.3;margin:0 0 12px}h2{font-size:1.15rem}h3{font-size:1rem;margin-top:16px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+label{display:block;margin-bottom:10px;font-weight:600}
+input,textarea{width:100%;padding:8px;font:inherit;border:1px solid var(--line);border-radius:4px}
+textarea{min-height:90px}
+button{font:inherit;font-weight:600;padding:8px 14px;border:0;border-radius:4px;background:var(--blue);color:#fff;cursor:pointer}
+button.phu{background:#e3e8f2;color:var(--ink)}button:disabled{opacity:.5}
+.luoi{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 14px}
+.thanh{display:flex;gap:3px;margin:8px 0}
+.thanh div{background:#e3e8f2;border-radius:3px;overflow:hidden;font-size:12px}
+.thanh i{display:block;height:14px;background:var(--blue)}
+.diem{font-size:2rem;font-weight:700}
+.van{white-space:pre-wrap}
+#bao{position:fixed;bottom:12px;left:12px;right:12px;background:var(--ink);color:#fff;padding:12px;border-radius:6px;display:none}
+@media print{header,button,#bao,.an-in{display:none}body{background:#fff}section{border:0;padding:0}}
+</style>
+</head>
+<body>
+<header><strong>Sao Việt Digital: đánh giá hiệu suất</strong><span id="nguoi"></span></header>
+<main id="app"></main>
+<div id="bao" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Điền mật khẩu của 2 tài khoản demo vào đây
+const DEMO = {"hr@saoviet.demo":"hr@saoviet", "quanly@saoviet.demo":"quanly@saoviet"};
+const sb = supabase.createClient("https://eyvvzopuvhfykeoljoui.supabase.co","sb_publishable_b-XVuCnCdFRqSBTY7It0yw_wuOY0Iug");
+const KY = "Q4-2026";
+const TRUONG = {diem_manh:"Điểm mạnh", can_cai_thien:"Điểm cần cải thiện", phan_hoi:"Phản hồi cho nhân viên", ke_hoach_30_60_90:"Kế hoạch 30-60-90 ngày"};
+let me, nv = [], tc = [];
+const $ = s => document.querySelector(s);
+const e = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function bao(t){ const b=$("#bao"); b.textContent=t; b.style.display="block"; clearTimeout(b.t); b.t=setTimeout(()=>b.style.display="none",6000); }
+async function q(p){ const {data,error}=await p; if(error){bao("Lỗi: "+error.message); throw error;} return data; }
+const mot = x => Array.isArray(x) ? x[0] : x;
+const danhGia = n => n.evaluations.find(v => v.ky===KY);
+
+function dangNhap(){
+  $("#nguoi").textContent="";
+  $("#app").innerHTML=`<section><h1>Đăng nhập</h1>
+  <form id="f"><label>Email<input name="email" type="email" required></label>
+  <label>Mật khẩu<input name="password" type="password" required></label><button>Đăng nhập</button></form>
+  <h3>Dùng thử (dữ liệu giả định)</h3>
+  <button class="phu" data-d="quanly@saoviet.demo">Vào vai Quản lý</button>
+  <button class="phu" data-d="hr@saoviet.demo">Vào vai HR</button></section>`;
+  const vao = async c => { await q(sb.auth.signInWithPassword(c)); khoiDong(); };
+  $("#f").onsubmit = ev => { ev.preventDefault(); vao(Object.fromEntries(new FormData(ev.target))); };
+  document.querySelectorAll("[data-d]").forEach(b => b.onclick = () => vao({email:b.dataset.d, password:DEMO[b.dataset.d]}));
+}
+
+async function khoiDong(){
+  const {data:{session}} = await sb.auth.getSession();
+  if(!session) return dangNhap();
+  me = await q(sb.from("profiles").select("*").eq("id",session.user.id).single());
+  $("#nguoi").innerHTML = `${e(me.ho_ten)} <button class="phu" id="ra">Đăng xuất</button>`;
+  $("#ra").onclick = async () => { await sb.auth.signOut(); dangNhap(); };
+  danhSach();
+}
+
+async function danhSach(){
+  nv = await q(sb.from("employees").select("*, evaluations(*, feedbacks(*))").order("ma_nv"));
+  tc = await q(sb.from("criteria").select("*"));
+  const hr = me.vai_tro==="hr";
+  const daDuyet = nv.filter(n => mot(danhGia(n)?.feedbacks)?.trang_thai==="da_duyet").length;
+  $("#app").innerHTML = `<section><h2>Kỳ ${KY}: đã duyệt ${daDuyet}/${nv.length} phản hồi</h2>
+  <table><tr><th>Mã</th><th>Nhân viên</th><th>Điểm</th><th>Xếp loại</th><th>Phản hồi</th><th></th></tr>
+  ${nv.map(n => { const v=danhGia(n), f=mot(v?.feedbacks);
+    return `<tr><td>${e(n.ma_nv)}</td><td>${e(n.ho_ten)}<br><small>${e(n.chuc_danh)}</small></td>
+    <td>${v?.tong_diem ?? "-"}</td><td>${e(v?.xep_loai ?? "Chưa đánh giá")}</td>
+    <td>${f?.trang_thai==="da_duyet" ? "Đã duyệt" : f?.noi_dung ? "Bản nháp" : "Chưa có"}</td>
+    <td><button data-id="${n.id}">Mở</button></td></tr>`; }).join("")}</table></section>
+  ${hr ? `<section><h2>Thêm nhân viên</h2><form id="them" class="luoi">
+  ${[["ma_nv","Mã nhân viên"],["ho_ten","Họ tên"],["chuc_danh","Chức danh"],["phong_ban","Phòng ban"]].map(([k,t])=>`<label>${t}<input name="${k}" required></label>`).join("")}
+  <div><button>Thêm nhân viên</button></div></form></section>
+  <section><h2>Trọng số tiêu chí (%)</h2><form id="ts" class="luoi">
+  ${tc.map(c=>`<label>${e(c.ten)}<input type="number" min="0" max="100" name="${c.ma}" value="${c.trong_so}" required></label>`).join("")}
+  <div><button>Lưu trọng số</button></div></form></section>` : ""}`;
+  document.querySelectorAll("[data-id]").forEach(b => b.onclick = () => chiTiet(+b.dataset.id));
+  if(!hr) return;
+  $("#them").onsubmit = async ev => { ev.preventDefault();
+    await q(sb.from("employees").insert(Object.fromEntries(new FormData(ev.target)))); danhSach(); };
+  $("#ts").onsubmit = async ev => { ev.preventDefault();
+    const d=[...new FormData(ev.target)];
+    if(d.reduce((s,x)=>s+ +x[1],0)!==100) return bao("Tổng trọng số phải bằng 100.");
+    for(const [ma,w] of d) await q(sb.from("criteria").update({trong_so:+w}).eq("ma",ma));
+    bao("Đã lưu trọng số. Áp dụng cho các đánh giá được lưu từ bây giờ."); };
+}
+
+function chiTiet(id){
+  const n=nv.find(x=>x.id===id), v=danhGia(n)||{}, f=mot(v.feedbacks);
+  const duyet=f?.trang_thai==="da_duyet", sua=me.vai_tro==="quan_ly" && !duyet;
+  const o=(k,t,max)=>`<label>${t}<input type="number" step="any" min="0" ${max?`max="${max}"`:""} name="${k}" value="${v[k]??""}" ${sua?"":"disabled"}></label>`;
+  const diem={kpi:v.kpi_pct,chat_luong:v.chat_luong,tien_do:v.tien_do,nhom:v.lam_viec_nhom};
+  const thieu=[["chi_tieu","chỉ tiêu"],["thuc_te","kết quả thực tế"],["chat_luong","điểm chất lượng"],["tien_do","điểm tiến độ"],["lam_viec_nhom","điểm làm việc nhóm"],["nhan_xet","nhận xét kèm dẫn chứng"]].filter(([k])=>v[k]==null||v[k]==="").map(x=>x[1]);
+  $("#app").innerHTML=`<button class="phu" id="ve">Về danh sách</button>
+  <h1>${e(n.ho_ten)} (${e(n.ma_nv)})</h1><p>${e(n.chuc_danh)}, ${e(n.phong_ban)}. Kỳ ${KY}</p>
+  <section class="an-in"><h2>Dữ liệu đánh giá</h2><form id="dg">
+  <label>Chỉ tiêu KPI<input name="mo_ta_kpi" value="${e(v.mo_ta_kpi)}" required ${sua?"":"disabled"}></label>
+  <div class="luoi">${o("chi_tieu","Mức chỉ tiêu")}${o("thuc_te","Kết quả thực tế")}${o("chat_luong","Chất lượng (0-100)",100)}${o("tien_do","Tiến độ (0-100)",100)}${o("lam_viec_nhom","Làm việc nhóm (0-100)",100)}</div>
+  <label>Nhận xét, dẫn chứng của quản lý<textarea name="nhan_xet" ${sua?"":"disabled"}>${e(v.nhan_xet)}</textarea></label>
+  ${sua?"<button>Lưu và tính điểm</button>":""}</form></section>
+  <section><h2>Kết quả</h2><div class="diem">${v.tong_diem??"Chưa tính"}</div><div>${e(v.xep_loai??"Chưa đánh giá")}</div>
+  <div class="thanh">${tc.map(c=>`<div style="flex:${c.trong_so}"><i style="width:${Math.min(diem[c.ma]??0,100)}%"></i>${e(c.ten)} (${c.trong_so}%): ${diem[c.ma]??"thiếu"}</div>`).join("")}</div>
+  <p>${e(v.mo_ta_kpi)}: ${v.thuc_te??"?"} / ${v.chi_tieu??"?"}</p></section>
+  <section><h2>Phản hồi ${duyet?"(đã duyệt)":""}</h2>
+  ${thieu.length?`<p>Cần bổ sung trước khi tạo phản hồi: ${thieu.join(", ")}.</p>`:""}
+  ${sua&&!thieu.length?`<button id="ai">${f?.noi_dung?"Tạo lại bản nháp":"Tạo phản hồi bằng AI"}</button>`:""}
+  ${f?.noi_dung?Object.entries(TRUONG).map(([k,t])=>`<h3>${t}</h3>${sua?`<textarea data-k="${k}">${e(f.noi_dung[k])}</textarea>`:`<div class="van">${e(f.noi_dung[k])}</div>`}`).join(""):""}
+  <p>${sua&&f?.noi_dung&&!thieu.length?`<button class="phu" id="luu">Lưu bản nháp</button> <button id="ok">Phê duyệt</button>`:""}
+  ${duyet?`Duyệt ngày ${new Date(f.ngay_duyet).toLocaleDateString("vi-VN")}. <button id="in">Xuất PDF</button>`:""}</p></section>`;
+  const lai = async () => { await danhSach(); chiTiet(id); };
+  $("#ve").onclick=danhSach;
+  if($("#in")) $("#in").onclick=()=>print();
+  if(!sua) return;
+  $("#dg").onsubmit=async ev=>{ ev.preventDefault();
+    const d=Object.fromEntries(new FormData(ev.target));
+    for(const k in d) if(d[k]==="") d[k]=null;
+    await q(sb.from("evaluations").upsert({...d,employee_id:id,ky:KY},{onConflict:"employee_id,ky"}));
+    if(f) await q(sb.from("feedbacks").update({noi_dung:null,ban_nhap_ai:null}).eq("id",f.id));
+    await lai(); bao("Đã lưu và tính điểm."); };
+  if($("#ai")) $("#ai").onclick=async ev=>{
+    ev.target.disabled=true; bao("AI đang soạn, vui lòng đợi.");
+    try{
+      const {data:{session}}=await sb.auth.getSession();
+      const r=await fetch("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({id:v.id})});
+      const d=await r.json(); if(!r.ok) throw new Error(d.loi);
+      await q(sb.from("feedbacks").upsert({evaluation_id:v.id,ban_nhap_ai:d,noi_dung:d},{onConflict:"evaluation_id"}));
+      await lai(); bao("Đã có bản nháp. Hãy đọc và chỉnh sửa trước khi duyệt.");
+    }catch(x){ ev.target.disabled=false; bao("Chưa tạo được phản hồi: "+x.message); } };
+  const luu=async them=>{
+    const noi_dung=Object.fromEntries([...document.querySelectorAll("[data-k]")].map(t=>[t.dataset.k,t.value]));
+    await q(sb.from("feedbacks").update({noi_dung,...them}).eq("id",f.id)); await lai(); };
+  if($("#luu")) $("#luu").onclick=async()=>{ await luu({}); bao("Đã lưu bản nháp."); };
+  if($("#ok")) $("#ok").onclick=async()=>{ await luu({trang_thai:"da_duyet",nguoi_duyet:me.id,ngay_duyet:new Date().toISOString()}); bao("Đã phê duyệt."); };
+}
+khoiDong();
+</script>
+</body>
+</html>
