@@ -208,7 +208,7 @@ async function nhapFile(file){
     if(!n) return sai("không có mã nhân viên này");
     if(daCo.has(ma)) return sai("mã bị lặp");
     daCo.add(ma);
-    if(khoaSua(n)) return sai("đang chờ HR hoặc đã duyệt, không sửa được");
+    if(khoaSua(n)) return; // bỏ qua bản đang chờ HR hoặc đã duyệt
     if(!d.mo_ta_kpi) return sai("thiếu chỉ tiêu KPI");
     for(const [k,t] of COT.slice(1,6)){
       if(d[k]===null) continue;
@@ -243,6 +243,7 @@ function chiTiet(id){
   ${sua?`<label>Gợi ý KPI<select id="goiy"><option value="">Chọn KPI cho vị trí ${e(n.chuc_danh)}</option>${(GOI_Y[n.chuc_danh]||[]).map(([t,m],i)=>`<option value="${i}">${e(t)}, chỉ tiêu ${m}</option>`).join("")}</select></label>`:""}
   <label>Chỉ tiêu KPI<input name="mo_ta_kpi" value="${e(v.mo_ta_kpi)}" required ${sua?"":"disabled"}></label>
   <div class="luoi">${o("chi_tieu","Mức chỉ tiêu")}${o("thuc_te","Kết quả thực tế")}${o("chat_luong","Chất lượng (0-100)",100)}${o("tien_do","Tiến độ (0-100)",100)}${o("lam_viec_nhom","Làm việc nhóm (0-100)",100)}</div>
+  <details><summary>Thang chấm điểm</summary><p>Chất lượng = tỷ lệ sản phẩm không phải làm lại. Tiến độ = tỷ lệ đầu việc đúng hạn.<br>Làm việc nhóm: 90–100 chủ động hỗ trợ; 75–89 phối hợp tốt, đôi khi phải nhắc; 60–74 cập nhật chậm, ảnh hưởng người khác; dưới 60 thường gây gián đoạn.</p></details>
   <label>Nhận xét, dẫn chứng của quản lý<textarea name="nhan_xet" ${sua?"":"disabled"}>${e(v.nhan_xet)}</textarea></label>
   ${sua?"<button>Lưu và tính điểm</button>":""}</form></section>
   <section><h2>Kết quả</h2><div class="diem">${v.tong_diem??"Chưa tính"}</div><div>${e(v.xep_loai??"Chưa đánh giá")}</div>
