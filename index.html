@@ -91,14 +91,17 @@ async function danhSach(){
   const phong = [...new Set(nv.map(n=>n.phong_ban))].sort();
   const dem2 = t => nv.filter(n=>trangThai(n)===t).length;
   const cot = (ten,so,tong) => `<tr><td>${e(ten)}</td><td style="width:55%"><div class="cot"><i style="width:${tong?so/tong*100:0}%"></i></div></td><td>${so}/${tong}</td></tr>`;
-  const tabs = [["tq","Tổng quan"],["nv","Nhân viên"],hr?["ch","Hồ sơ và tiêu chí"]:["xl","Nhập Excel"]];
+  const tb = nv.filter(n => tthai(n)===(hr?"cho_hr":"tra_lai"));
+  const tabs = [["tb",`🔔 Thông báo (${tb.length})`],["tq","Tổng quan"],["nv","Nhân viên"],hr?["ch","Hồ sơ và tiêu chí"]:["xl","Nhập Excel"]];
   $("#app").innerHTML = `<nav>${tabs.map(([k,t])=>`<button data-tab="${k}">${t}</button>`).join("")}</nav>
-  <div data-t="tq"><div class="the">${[["Tổng nhân viên",nv.length],["Đã duyệt",daDuyet],["Bản nháp chờ duyệt",dem2("Bản nháp")],["Chờ phản hồi",dem2("Chờ phản hồi")],["Chưa đánh giá",dem2("Chưa đánh giá")]].map(([t,v])=>`<section>${t}<div class="so">${v}</div></section>`).join("")}</div>
+  <section data-t="tb"><h2>${hr?"Đánh giá mới chờ HR kiểm duyệt":"Phản hồi HR trả lại cần chỉnh sửa"}</h2>
+  ${tb.length ? `<table>${tb.map(n=>{const f=mot(danhGia(n).feedbacks);return `<tr><td><strong>${e(n.ho_ten)}</strong> (${e(n.ma_nv)}), ${e(n.phong_ban)}<br><small>${hr ? "Quản lý đã gửi"+(f.ngay_gui?" lúc "+new Date(f.ngay_gui).toLocaleString("vi-VN"):"") : "Góp ý của HR: "+e(f.ghi_chu_hr)}</small></td><td><button data-id="${n.id}">${hr?"Kiểm tra":"Sửa lại"}</button></td></tr>`}).join("")}</table>` : "<p>Không có thông báo mới.</p>"}</section>
+  <div data-t="tq"><div class="the">${[["Tổng nhân viên",nv.length],["Đã duyệt",daDuyet],["Chờ HR duyệt",dem2("Chờ HR duyệt")],["Bản nháp",dem2("Bản nháp")],["Chờ phản hồi",dem2("Chờ phản hồi")],["Chưa đánh giá",dem2("Chưa đánh giá")]].map(([t,v])=>`<section>${t}<div class="so">${v}</div></section>`).join("")}</div>
   <section><h2>Tiến độ phê duyệt theo phòng ban, kỳ ${KY}</h2><table>${phong.map(p=>{const d=nv.filter(n=>n.phong_ban===p);return cot(p,d.filter(daKhoa).length,d.length)}).join("")}</table></section>
   <section><h2>Phân bố xếp loại (người đã có phản hồi)</h2><table>${["Xuất sắc","Tốt","Đạt","Cần cải thiện"].map(x=>cot(x,dem[x]||0,nv.filter(coPH).length)).join("")}</table></section></div>
   <section data-t="nv"><h2>Danh sách nhân viên</h2>
   <div class="luoi"><label>Tìm theo tên hoặc mã<input id="tu" value="${e(loc.tu)}"></label>
-  <label>Phòng ban<select id="pb"><option value="">Tất cả</option>${phong.map(x=>`<option ${x===loc.pb?"selected":""}>${e(x)}</option>`).join("")}</select></label><label>Trạng thái<select id="tt"><option value="">Tất cả</option>${["Chưa đánh giá","Chờ phản hồi","Bản nháp","Đã duyệt"].map(x=>`<option ${x===loc.tt?"selected":""}>${x}</option>`).join("")}</select></label></div>
+  <label>Phòng ban<select id="pb"><option value="">Tất cả</option>${phong.map(x=>`<option ${x===loc.pb?"selected":""}>${e(x)}</option>`).join("")}</select></label><label>Trạng thái<select id="tt"><option value="">Tất cả</option>${["Chưa đánh giá","Chờ phản hồi","Bản nháp","Chờ HR duyệt","HR trả lại","Đã duyệt"].map(x=>`<option ${x===loc.tt?"selected":""}>${x}</option>`).join("")}</select></label></div>
   <p id="so"></p><table><thead><tr><th>Mã</th><th>Nhân viên</th><th>Điểm</th><th>Xếp loại</th><th>Phản hồi</th><th></th></tr></thead><tbody id="ds"></tbody></table></section>
   ${!hr ? `<section data-t="xl"><h2>Nhập đánh giá từ Excel</h2>
   <p>Tải file mẫu, điền dữ liệu rồi chọn file để nhập. Dòng để trống được bỏ qua.</p>
@@ -142,6 +145,7 @@ async function danhSach(){
   $("#tt").onchange = ev => { loc.tt=ev.target.value; ve(); };
   $("#pb").onchange = ev => { loc.pb=ev.target.value; ve(); };
   ve();
+  document.querySelectorAll('[data-t="tb"] [data-id]').forEach(b => b.onclick = () => chiTiet(+b.dataset.id));
   if(!hr){ $("#mau").onclick=taiMau; $("#tep").onchange=ev=>nhapFile(ev.target.files[0]); return; }
   $("#huy").onclick = () => che(null);
   $("#xoa").onclick = async () => {
@@ -163,11 +167,13 @@ const COT = [["mo_ta_kpi","Chỉ tiêu KPI"],["chi_tieu","Mức chỉ tiêu"],["
 // Danh sách chỉ công bố điểm khi đã có phản hồi
 const coPH = n => !!mot(danhGia(n)?.feedbacks)?.noi_dung;
 const nhan = n => { const v=danhGia(n); return !v ? "Chưa đánh giá" : coPH(n) ? v.xep_loai : v.tong_diem===null ? "Thiếu dữ liệu" : "Chờ phản hồi"; };
-const trangThai = n => daKhoa(n) ? "Đã duyệt" : coPH(n) ? "Bản nháp" : danhGia(n) ? "Chờ phản hồi" : "Chưa đánh giá";
+const trangThai = n => daKhoa(n) ? "Đã duyệt" : coPH(n) ? ({cho_hr:"Chờ HR duyệt",tra_lai:"HR trả lại"}[tthai(n)] || "Bản nháp") : danhGia(n) ? "Chờ phản hồi" : "Chưa đánh giá";
+const tthai = n => mot(danhGia(n)?.feedbacks)?.trang_thai;
+const khoaSua = n => ["cho_hr","da_duyet"].includes(tthai(n));
 const daKhoa = n => mot(danhGia(n)?.feedbacks)?.trang_thai==="da_duyet";
 
 function taiMau(){
-  const dong = nv.filter(n=>!daKhoa(n)).map(n => {
+  const dong = nv.filter(n=>!khoaSua(n)).map(n => {
     const v=danhGia(n)||{};
     return [n.ma_nv, n.ho_ten, n.chuc_danh, ...COT.map(([k])=>v[k]??"")];
   });
@@ -191,7 +197,7 @@ async function nhapFile(file){
     if(!n) return sai("không có mã nhân viên này");
     if(daCo.has(ma)) return sai("mã bị lặp");
     daCo.add(ma);
-    if(daKhoa(n)) return sai("đã duyệt, không sửa được");
+    if(khoaSua(n)) return sai("đang chờ HR hoặc đã duyệt, không sửa được");
     if(!d.mo_ta_kpi) return sai("thiếu chỉ tiêu KPI");
     for(const [k,t] of COT.slice(1,6)){
       if(d[k]===null) continue;
@@ -214,13 +220,14 @@ async function nhapFile(file){
 
 function chiTiet(id){
   const n=nv.find(x=>x.id===id), v=danhGia(n)||{}, f=mot(v.feedbacks);
-  const duyet=f?.trang_thai==="da_duyet", sua=me.vai_tro==="quan_ly" && !duyet;
+  const duyet=f?.trang_thai==="da_duyet", quanly=me.vai_tro==="quan_ly", cho=f?.trang_thai==="cho_hr";
+  const sua=quanly && !duyet && !cho, hrSua=!quanly && cho;
   const o=(k,t,max)=>`<label>${t}<input type="number" step="any" min="0" ${max?`max="${max}"`:""} name="${k}" value="${v[k]??""}" ${sua?"":"disabled"}></label>`;
   const diem={kpi:v.kpi_pct,chat_luong:v.chat_luong,tien_do:v.tien_do,nhom:v.lam_viec_nhom};
   const thieu=[["chi_tieu","chỉ tiêu"],["thuc_te","kết quả thực tế"],["chat_luong","điểm chất lượng"],["tien_do","điểm tiến độ"],["lam_viec_nhom","điểm làm việc nhóm"],["nhan_xet","nhận xét kèm dẫn chứng"]].filter(([k])=>v[k]==null||v[k]==="").map(x=>x[1]);
   $("#app").innerHTML=`<button class="phu" id="ve">Về danh sách</button>
   <h1>${e(n.ho_ten)} (${e(n.ma_nv)})</h1><p>${e(n.chuc_danh)}, ${e(n.phong_ban)}. Kỳ ${KY}</p>
-  <div class="buoc">${[["1. Nhập dữ liệu",v.id],["2. Tính điểm",v.tong_diem!=null],["3. Phản hồi AI",f?.noi_dung],["4. Phê duyệt",duyet]].map(([t,x])=>`<span class="${x?"xong":""}">${t}</span>`).join("")}</div>
+  <div class="buoc">${[["1. Nhập dữ liệu",v.id],["2. Tính điểm",v.tong_diem!=null],["3. Phản hồi AI",f?.noi_dung],["4. Gửi HR",cho||duyet],["5. HR phê duyệt",duyet]].map(([t,x])=>`<span class="${x?"xong":""}">${t}</span>`).join("")}</div>
   <section class="an-in"><h2>Dữ liệu đánh giá</h2><form id="dg">
   <label>Chỉ tiêu KPI<input name="mo_ta_kpi" value="${e(v.mo_ta_kpi)}" required ${sua?"":"disabled"}></label>
   <div class="luoi">${o("chi_tieu","Mức chỉ tiêu")}${o("thuc_te","Kết quả thực tế")}${o("chat_luong","Chất lượng (0-100)",100)}${o("tien_do","Tiến độ (0-100)",100)}${o("lam_viec_nhom","Làm việc nhóm (0-100)",100)}</div>
@@ -232,15 +239,20 @@ function chiTiet(id){
   <section><h2>Phản hồi ${duyet?"(đã duyệt)":""}</h2>
   ${thieu.length?`<p>Cần bổ sung trước khi tạo phản hồi: ${thieu.join(", ")}.</p>`:""}
   ${sua&&!thieu.length?`<button id="ai">${f?.noi_dung?"Tạo lại bản nháp":"Tạo phản hồi bằng AI"}</button>`:""}
-  ${f?.noi_dung?Object.entries(TRUONG).map(([k,t])=>`<h3>${t}</h3>${sua?`<textarea data-k="${k}">${e(f.noi_dung[k])}</textarea>`:`<div class="van">${e(f.noi_dung[k])}</div>`}`).join(""):""}
-  <p>${sua&&f?.noi_dung&&!thieu.length?`<button class="phu" id="luu">Lưu bản nháp</button> <button id="ok">Phê duyệt</button>`:""}
-  ${duyet?`Duyệt ngày ${new Date(f.ngay_duyet).toLocaleDateString("vi-VN")}. <button id="in">Xuất PDF</button>`:""}</p></section>`;
+  ${f?.noi_dung?Object.entries(TRUONG).map(([k,t])=>`<h3>${t}</h3>${sua||hrSua?`<textarea data-k="${k}">${e(f.noi_dung[k])}</textarea>`:`<div class="van">${e(f.noi_dung[k])}</div>`}`).join(""):""}
+  ${f?.trang_thai==="tra_lai"?`<p class="nhan nhap an-in">HR góp ý: ${e(f.ghi_chu_hr)}</p>`:""}
+  ${sua&&f?.noi_dung&&!thieu.length?`<p><button class="phu" id="luu">Lưu bản nháp</button> <button id="gui">Gửi HR duyệt</button></p>`:""}
+  ${quanly&&cho?`<p>Đã gửi HR, đang chờ kiểm duyệt.</p>`:""}
+  ${hrSua?`<div class="an-in"><h3>HR kiểm tra trước khi duyệt</h3><p>Nhận xét có dẫn chứng, không theo cảm tính? Lời lẽ tôn trọng, dễ tiếp nhận? Chỉnh văn phong nhưng giữ nguyên nội dung.</p>
+  <label>Góp ý cho quản lý (bắt buộc khi trả lại)<textarea id="gy"></textarea></label>
+  <p><button class="phu" id="luu">Lưu chỉnh sửa</button> <button class="phu" id="tra">Trả lại quản lý</button> <button id="ok">Phê duyệt</button></p></div>`:""}
+  ${duyet?`<p>HR đã phê duyệt ngày ${new Date(f.ngay_duyet).toLocaleDateString("vi-VN")}. ${quanly?"":`<button id="in">Xuất PDF</button>`}</p>`:""}</section>`;
   document.querySelectorAll("textarea").forEach(t=>t.style.height=Math.max(110,t.scrollHeight+4)+"px");
   scrollTo(0,0);
   const lai = async () => { await danhSach(); chiTiet(id); };
   $("#ve").onclick=danhSach;
   if($("#in")) $("#in").onclick=()=>print();
-  if(!sua) return;
+  if(!sua && !hrSua) return;
   $("#dg").onsubmit=async ev=>{ ev.preventDefault();
     const d=Object.fromEntries(new FormData(ev.target));
     for(const k in d) if(d[k]==="") d[k]=null;
@@ -259,10 +271,19 @@ function chiTiet(id){
   const luu=async them=>{
     const noi_dung=Object.fromEntries([...document.querySelectorAll("[data-k]")].map(t=>[t.dataset.k,t.value]));
     await q(sb.from("feedbacks").update({noi_dung,...them}).eq("id",f.id)); await lai(); };
-  if($("#luu")) $("#luu").onclick=async()=>{ await luu({}); bao("Đã lưu bản nháp."); };
+  if($("#luu")) $("#luu").onclick=async()=>{ await luu({}); bao("Đã lưu."); };
+  if($("#gui")) $("#gui").onclick=async()=>{ await luu({trang_thai:"cho_hr",ngay_gui:new Date().toISOString()}); bao("Đã gửi HR kiểm duyệt."); };
+  if($("#tra")) $("#tra").onclick=async()=>{ const g=$("#gy").value.trim(); if(!g) return bao("Hãy ghi góp ý trước khi trả lại."); await luu({trang_thai:"tra_lai",ghi_chu_hr:g}); bao("Đã trả lại quản lý."); };
   if($("#ok")) $("#ok").onclick=async()=>{ await luu({trang_thai:"da_duyet",nguoi_duyet:me.id,ngay_duyet:new Date().toISOString()}); bao("Đã phê duyệt."); };
 }
 khoiDong();
+let soCho = null;
+setInterval(async () => {
+  if(me?.vai_tro!=="hr") return;
+  const {count} = await sb.from("feedbacks").select("id",{count:"exact",head:true}).eq("trang_thai","cho_hr");
+  if(soCho!==null && count>soCho) bao("🔔 Có đánh giá mới chờ HR duyệt. Mở mục Thông báo sau khi tải lại trang.");
+  soCho = count;
+}, 30000);
 </script>
 </body>
 </html>
