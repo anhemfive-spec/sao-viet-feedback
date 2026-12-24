@@ -66,6 +66,321 @@ const danhGia = n => n.evaluations.find(v => v.ky===KY);
 function dangNhap(){
   $("#nguoi").textContent="";
   $("#app").innerHTML=`<section class="dn"><h1>Đăng nhập</h1><p>Hệ thống đánh giá và phản hồi hiệu suất nhân viên.</p>
+  <form id="f"><label>Bạn là<select name="email"><option value="quanly@saoviet.demo">Quản lý phòng ban</option><option value="hr@saoviet.demo">Chuyên viên HR</option></select></label>
+  <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label><button>Đăng nhập</button></form></section>`;
+  const vao = async c => { await q(sb.auth.signInWithPassword(c)); khoiDong(); };
+  $("#f").onsubmit = ev => { ev.preventDefault(); vao(Object.fromEntries(new FormData(ev.target))); };
+}
+
+async function khoiDong(){
+  const {data:{session}} = await sb.auth.getSession();
+  if(!session) return dangNhap();
+  me = await q(sb.from("profiles").select("*").eq("id",session.user.id).single());
+  $("#nguoi").innerHTML = `${e(me.ho_ten)} <button class="phu" id="ra">Đăng xuất</button>`;
+  $("#ra").onclick = async () => { await sb.auth.signOut(); dangNhap(); };
+  if(me.vai_tro!=="quan_ly") return danhSach();
+  const pb = await q(sb.rpc("phong_hien_tai"));
+  if(!pb) return chonPhong();
+  $("#nguoi").insertAdjacentHTML("afterbegin",`Phòng ${e(pb)} <button class="phu" id="doi">Đổi phòng</button> `);
+  $("#doi").onclick = chonPhong;
+  danhSach();
+}
+
+function chonPhong(){
+  nv=[]; loc={tu:"",pb:"",tt:"",tab:"tq"};
+  $("#app").innerHTML=`<section class="dn"><h1>Chọn phòng ban</h1><form id="cp" autocomplete="off">
+  <label>Phòng ban<select name="pb">${["Kinh doanh","Marketing","Nhân sự","Kế toán","Công nghệ"].map(x=>`<option>${x}</option>`).join("")}</select></label>
+  <label>Mật khẩu phòng ban<input name="mk" type="password" autocomplete="new-password" required></label><button>Vào phòng</button></form></section>`;
+  $("#cp").onsubmit = async ev => { ev.preventDefault();
+    const f=ev.target.elements;
+    if(!await q(sb.rpc("chon_phong",{pb:f.pb.value,mk:f.mk.value}))) return bao("Sai mật khẩu phòng ban.");
+    khoiDong(); };
+}
+
+async function danhSach(){
+  nv = await q(sb.from("employees").select("*, evaluations(*, feedbacks(*))").order("ma_nv"));
+  tc = await q(sb.from("criteria").select("*"));
+  const hr = me.vai_tro==="hr";
+  const daDuyet = nv.filter(n => mot(danhGia(n)?.feedbacks)?.trang_thai==="da_duyet").length;
+  const dem = {};
+  nv.forEach(n => { const x=nhan(n); dem[x]=(dem[x]||0)+1; });
+  const phong = [...new Set(nv.map(n=>n.phong_ban))].sort();
+  const dem2 = t => nv.filter(n=>trangThai(n)===t).length;
+  const cot = (ten,so,tong) => `<tr><td>${e(ten)}</td><td style="width:55%"><div class="cot"><i style="width:${tong?so/tong*100:0}%"></i></div></td><td>${so}/${tong}</td></tr>`;
+  const tb = nv.filter(n => tthai(n)===(hr?"cho_hr":"tra_lai"));
+  const tabs = [["tb",`🔔 Thông báo (${tb.length})`],["tq","Tổng quan"],["nv","Nhân viên"],hr?["ch","Hồ sơ và tiêu chí"]:["xl","Nhập Excel"]];
+  $("#app").innerHTML = `<nav>${tabs.map(([k,t])=>`<button data-tab="${k}">${t}</button>`).join("")}</nav>
+  <section data-t="tb"><h2>${hr?"Đánh giá mới chờ HR kiểm duyệt":"Phản hồi HR trả lại cần chỉnh sửa"}</h2>
+  ${tb.length ? `<table>${tb.map(n=>{const f=mot(danhGia(n).feedbacks);return `<tr><td><strong>${e(n.ho_ten)}</strong> (${e(n.ma_nv)}), ${e(n.phong_ban)}<br><small>${hr ? "Quản lý đã gửi"+(f.ngay_gui?" lúc "+new Date(f.ngay_gui).toLocaleString("vi-VN"):"") : "Góp ý của HR: "+e(f.ghi_chu_hr)}</small></td><td><button data-id="${n.id}">${hr?"Kiểm tra":"Sửa lại"}</button></td></tr>`}).join("")}</table>` : "<p>Không có thông báo mới.</p>"}</section>
+  <div data-t="tq"><div class="the">${[["Tổng nhân viên",nv.length],["Đã duyệt",daDuyet],["Chờ HR duyệt",dem2("Chờ HR duyệt")],["Bản nháp",dem2("Bản nháp")],["Chờ phản hồi",dem2("Chờ phản hồi")],["Chưa đánh giá",dem2("Chưa đánh giá")]].map(([t,v])=>`<section>${t}<div class="so">${v}</div></section>`).join("")}</div>
+  <section><h2>Tiến độ phê duyệt theo phòng ban, kỳ ${KY}</h2><table>${phong.map(p=>{const d=nv.filter(n=>n.phong_ban===p);return cot(p,d.filter(daKhoa).length,d.length)}).join("")}</table></section>
+  <section><h2>Phân bố xếp loại (người đã có phản hồi)</h2><table>${["Xuất sắc","Tốt","Đạt","Cần cải thiện"].map(x=>cot(x,dem[x]||0,nv.filter(coPH).length)).join("")}</table></section></div>
+  <section data-t="nv"><h2>Danh sách nhân viên</h2>
+  <div class="luoi"><label>Tìm theo tên hoặc mã<input id="tu" value="${e(loc.tu)}"></label>
+  <label>Phòng ban<select id="pb"><option value="">Tất cả</option>${phong.map(x=>`<option ${x===loc.pb?"selected":""}>${e(x)}</option>`).join("")}</select></label><label>Trạng thái<select id="tt"><option value="">Tất cả</option>${["Chưa đánh giá","Chờ phản hồi","Bản nháp","Chờ HR duyệt","HR trả lại","Đã duyệt"].map(x=>`<option ${x===loc.tt?"selected":""}>${x}</option>`).join("")}</select></label></div>
+  <p id="so"></p><table><thead><tr><th>Mã</th><th>Nhân viên</th><th>Điểm</th><th>Xếp loại</th><th>Phản hồi</th><th></th></tr></thead><tbody id="ds"></tbody></table></section>
+  ${!hr ? `<section data-t="xl"><h2>Nhập đánh giá từ Excel</h2>
+  <p>Tải file mẫu, điền dữ liệu rồi chọn file để nhập. Dòng để trống được bỏ qua.</p>
+  <p><button class="phu" id="mau">Tải file mẫu</button></p>
+  <label>Chọn file đã điền<input type="file" id="tep" accept=".xlsx"></label><div id="kqn" class="van"></div></section>` : ""}
+  ${hr ? `<section data-t="ch"><h2 id="td">Thêm nhân viên</h2><form id="them" class="luoi">
+  ${[["ma_nv","Mã nhân viên"],["ho_ten","Họ tên"],["chuc_danh","Chức danh"],["phong_ban","Phòng ban"]].map(([k,t])=>`<label>${t}<input name="${k}" required></label>`).join("")}
+  <div><button id="nut">Thêm nhân viên</button> <button type="button" class="phu" id="huy" hidden>Hủy</button> <button type="button" class="phu" id="xoa" hidden>Xóa nhân viên</button></div></form></section>
+  <section data-t="ch"><h2>Trọng số tiêu chí (%)</h2><form id="ts" class="luoi">
+  ${tc.map(c=>`<label>${e(c.ten)}<input type="number" min="0" max="100" name="${c.ma}" value="${c.trong_so}" required></label>`).join("")}
+  <div><button>Lưu trọng số</button></div></form></section>` : ""}`;
+  const moTab = k => { loc.tab=k;
+    document.querySelectorAll("[data-t]").forEach(x=>x.hidden=x.dataset.t!==k);
+    document.querySelectorAll("[data-tab]").forEach(x=>x.className=x.dataset.tab===k?"":"phu"); };
+  document.querySelectorAll("[data-tab]").forEach(x=>x.onclick=()=>moTab(x.dataset.tab));
+  moTab(tabs.some(t=>t[0]===loc.tab)?loc.tab:"tq");
+  let dang = null;
+  const che = n => {
+    dang = n;
+    const f=$("#them"); f.reset();
+    if(n) for(const k of ["ma_nv","ho_ten","chuc_danh","phong_ban"]) f.elements[k].value=n[k];
+    $("#td").textContent = n ? "Sửa nhân viên "+n.ma_nv : "Thêm nhân viên";
+    $("#nut").textContent = n ? "Lưu thay đổi" : "Thêm nhân viên";
+    $("#huy").hidden = $("#xoa").hidden = !n;
+    if(n){ moTab("ch"); $("#td").scrollIntoView(); }
+  };
+  const ve = () => {
+    const tu=loc.tu.trim().toLowerCase();
+    const ds=nv.filter(n => (!loc.pb || n.phong_ban===loc.pb) && (!loc.tt || trangThai(n)===loc.tt) && (n.ma_nv+" "+n.ho_ten).toLowerCase().includes(tu));
+    $("#so").textContent=`Đang hiện ${ds.length}/${nv.length} nhân viên`;
+    $("#ds").innerHTML=ds.map(n => { const v=danhGia(n), f=mot(v?.feedbacks);
+      return `<tr data-mo="${n.id}"><td>${e(n.ma_nv)}</td><td>${e(n.ho_ten)}<br><small>${e(n.chuc_danh)}</small></td>
+      <td>${coPH(n) ? v.tong_diem ?? "-" : "-"}</td><td>${e(nhan(n))}</td>
+      <td><span class="nhan ${f?.trang_thai==="da_duyet"?"ok":f?.noi_dung?"nhap":""}">${trangThai(n)}</span></td>
+      <td><button data-id="${n.id}">Mở</button> ${hr?`<button class="phu" data-sua="${n.id}">Sửa</button>`:""}</td></tr>`; }).join("");
+    document.querySelectorAll("[data-id]").forEach(b => b.onclick = () => chiTiet(+b.dataset.id));
+    document.querySelectorAll("[data-mo]").forEach(r => r.onclick = ev => { if(!ev.target.closest("button")) chiTiet(+r.dataset.mo); });
+    document.querySelectorAll("[data-sua]").forEach(b => b.onclick = () => che(nv.find(n=>n.id===+b.dataset.sua)));
+  };
+  $("#tu").oninput = ev => { loc.tu=ev.target.value; ve(); };
+  $("#tt").onchange = ev => { loc.tt=ev.target.value; ve(); };
+  $("#pb").onchange = ev => { loc.pb=ev.target.value; ve(); };
+  ve();
+  document.querySelectorAll('[data-t="tb"] [data-id]').forEach(b => b.onclick = () => chiTiet(+b.dataset.id));
+  if(!hr){ $("#mau").onclick=taiMau; $("#tep").onchange=ev=>nhapFile(ev.target.files[0]); return; }
+  $("#huy").onclick = () => che(null);
+  $("#xoa").onclick = async () => {
+    if(dang.evaluations.length) return bao("Không xóa được: nhân viên đã có dữ liệu đánh giá cần lưu trữ.");
+    if(!confirm("Xóa "+dang.ho_ten+"?")) return;
+    await q(sb.from("employees").delete().eq("id",dang.id)); await danhSach(); bao("Đã xóa nhân viên."); };
+  $("#them").onsubmit = async ev => { ev.preventDefault();
+    const d=Object.fromEntries(new FormData(ev.target));
+    await q(dang ? sb.from("employees").update(d).eq("id",dang.id) : sb.from("employees").insert(d));
+    await danhSach(); bao("Đã lưu hồ sơ nhân viên."); };
+  $("#ts").onsubmit = async ev => { ev.preventDefault();
+    const d=[...new FormData(ev.target)];
+    if(d.reduce((s,x)=>s+ +x[1],0)!==100) return bao("Tổng trọng số phải bằng 100.");
+    for(const [ma,w] of d) await q(sb.from("criteria").update({trong_so:+w}).eq("ma",ma));
+    bao("Đã lưu trọng số. Áp dụng cho các đánh giá được lưu từ bây giờ."); };
+}
+
+const KPI = {"Sales Executive":["Doanh số (triệu đồng)",500],"Marketing Executive":["Khách hàng tiềm năng",200],"HR Executive":["Vị trí tuyển đúng hạn",10],"Accountant":["Báo cáo đúng hạn",20],"IT Developer":["Đầu việc hoàn thành",40]};
+// Chưa có đánh giá thì lấy KPI theo chức danh
+const macDinh = n => { const [mo_ta_kpi,chi_tieu]=KPI[n.chuc_danh]||["",null]; return {mo_ta_kpi,chi_tieu}; };
+// Gợi ý KPI theo chức danh: [tên, mức chỉ tiêu]. Chỉ tiêu càng cao càng tốt.
+const GOI_Y = {
+  "Sales Executive":[["Doanh số (triệu đồng)",500],["Số khách hàng mới",20],["Số hợp đồng tái tục",10]],
+  "Marketing Executive":[["Khách hàng tiềm năng",200],["Số bài nội dung đã đăng",40],["Lượt tương tác (nghìn)",50]],
+  "HR Executive":[["Vị trí tuyển đúng hạn",10],["Số buổi đào tạo đã tổ chức",6],["Tỷ lệ hồ sơ nhân sự đầy đủ (%)",100]],
+  "Accountant":[["Báo cáo đúng hạn",20],["Tỷ lệ chứng từ chính xác (%)",100],["Công nợ thu hồi (triệu đồng)",300]],
+  "IT Developer":[["Đầu việc hoàn thành",40],["Số lỗi đã xử lý",30],["Tỷ lệ hệ thống hoạt động ổn định (%)",99]]
+};
+const COT = [["mo_ta_kpi","Chỉ tiêu KPI"],["chi_tieu","Mức chỉ tiêu"],["thuc_te","Kết quả thực tế"],["chat_luong","Chất lượng"],["tien_do","Tiến độ"],["lam_viec_nhom","Làm việc nhóm"],["nhan_xet","Nhận xét, dẫn chứng"]];
+// Danh sách chỉ công bố điểm khi đã có phản hồi
+const coPH = n => !!mot(danhGia(n)?.feedbacks)?.noi_dung;
+const nhan = n => { const v=danhGia(n); return !v ? "Chưa đánh giá" : coPH(n) ? v.xep_loai : v.tong_diem===null ? "Thiếu dữ liệu" : "Chờ phản hồi"; };
+const trangThai = n => daKhoa(n) ? "Đã duyệt" : coPH(n) ? ({cho_hr:"Chờ HR duyệt",tra_lai:"HR trả lại"}[tthai(n)] || "Bản nháp") : danhGia(n) ? "Chờ phản hồi" : "Chưa đánh giá";
+const tthai = n => mot(danhGia(n)?.feedbacks)?.trang_thai;
+const khoaSua = n => ["cho_hr","da_duyet"].includes(tthai(n));
+const daKhoa = n => mot(danhGia(n)?.feedbacks)?.trang_thai==="da_duyet";
+
+function taiMau(){
+  const dong = nv.filter(n=>!khoaSua(n)).map(n => {
+    const v=danhGia(n)||macDinh(n);
+    return [n.ma_nv, n.ho_ten, n.chuc_danh, ...COT.map(([k])=>v[k]??"")];
+  });
+  const ws = XLSX.utils.aoa_to_sheet([["Mã NV","Họ tên","Chức danh",...COT.map(c=>c[1])], ...dong]);
+  ws["!cols"] = [8,22,20,28,14,16,12,10,14,60].map(wch=>({wch}));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Danh gia");
+  XLSX.writeFile(wb, `mau_danh_gia_${KY}.xlsx`);
+}
+
+async function nhapFile(file){
+  if(!file) return;
+  const wb = XLSX.read(await file.arrayBuffer());
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:""});
+  const ds=[], loi=[], nhapCu=[], daCo=new Set();
+  rows.forEach((r,i) => {
+    const ma=String(r["Mã NV"]??"").trim(), n=nv.find(x=>x.ma_nv===ma);
+    const d={}; for(const [k,t] of COT){ const x=String(r[t]??"").trim(); d[k]=x===""?null:x; }
+    if(COT.slice(2).every(([k])=>d[k]===null)) return;
+    const sai = m => loi.push(`Dòng ${i+2} (${ma}): ${m}`);
+    if(!n) return; // bỏ qua nhân viên ngoài phòng ban của quản lý
+    if(daCo.has(ma)) return sai("mã bị lặp");
+    daCo.add(ma);
+    if(khoaSua(n)) return; // bỏ qua bản đang chờ HR hoặc đã duyệt
+    if(!d.mo_ta_kpi) return sai("thiếu chỉ tiêu KPI");
+    for(const [k,t] of COT.slice(1,6)){
+      if(d[k]===null) continue;
+      d[k]=Number(d[k].replace(",","."));
+      const max = k==="chi_tieu"||k==="thuc_te" ? Infinity : 100;
+      if(!Number.isFinite(d[k]) || d[k]<0 || d[k]>max || (k==="chi_tieu" && d[k]===0)) return sai(t+" không hợp lệ");
+    }
+    const v=danhGia(n);
+    if(v && COT.every(([k])=>String(v[k]??"")===String(d[k]??""))) return;
+    const f=mot(v?.feedbacks); if(f) nhapCu.push(f.id);
+    ds.push({...d, employee_id:n.id, ky:KY});
+  });
+  if(loi.length){ $("#kqn").textContent="Chưa nhập dòng nào. Hãy sửa các lỗi sau rồi chọn lại file:\n"+loi.join("\n"); $("#tep").value=""; return; }
+  if(!ds.length){ bao("File không có dữ liệu mới."); return; }
+  if(!confirm(`Nhập ${ds.length} đánh giá và tính điểm?`)){ $("#tep").value=""; return; }
+  await q(sb.from("evaluations").upsert(ds,{onConflict:"employee_id,ky"}));
+  if(nhapCu.length) await q(sb.from("feedbacks").update({noi_dung:null,ban_nhap_ai:null}).in("id",nhapCu));
+  await danhSach(); bao(`Đã nhập ${ds.length} đánh giá.`);
+}
+
+function chiTiet(id){
+  const n=nv.find(x=>x.id===id), v=danhGia(n)||macDinh(n), f=mot(v.feedbacks);
+  const duyet=f?.trang_thai==="da_duyet", quanly=me.vai_tro==="quan_ly", cho=f?.trang_thai==="cho_hr";
+  const sua=quanly && !duyet && !cho, hrSua=!quanly && cho;
+  const o=(k,t,max)=>`<label>${t}<input type="number" step="any" min="0" ${max?`max="${max}"`:""} name="${k}" value="${v[k]??""}" ${sua?"":"disabled"}></label>`;
+  const diem={kpi:v.kpi_pct,chat_luong:v.chat_luong,tien_do:v.tien_do,nhom:v.lam_viec_nhom};
+  const thieu=[["chi_tieu","chỉ tiêu"],["thuc_te","kết quả thực tế"],["chat_luong","điểm chất lượng"],["tien_do","điểm tiến độ"],["lam_viec_nhom","điểm làm việc nhóm"],["nhan_xet","nhận xét kèm dẫn chứng"]].filter(([k])=>v[k]==null||v[k]==="").map(x=>x[1]);
+  $("#app").innerHTML=`<button class="phu" id="ve">Về danh sách</button>
+  <h1>${e(n.ho_ten)} (${e(n.ma_nv)})</h1><p>${e(n.chuc_danh)}, ${e(n.phong_ban)}. Kỳ ${KY}</p>
+  <div class="buoc">${[["1. Nhập dữ liệu",v.id],["2. Tính điểm",v.tong_diem!=null],["3. Phản hồi AI",f?.noi_dung],["4. Gửi HR",cho||duyet],["5. HR phê duyệt",duyet]].map(([t,x])=>`<span class="${x?"xong":""}">${t}</span>`).join("")}</div>
+  <section class="an-in"><h2>Dữ liệu đánh giá</h2><form id="dg" autocomplete="off">
+  ${sua?`<label>Gợi ý KPI<select id="goiy"><option value="">Chọn KPI cho vị trí ${e(n.chuc_danh)}</option>${(GOI_Y[n.chuc_danh]||[]).map(([t,m],i)=>`<option value="${i}">${e(t)}, chỉ tiêu ${m}</option>`).join("")}</select></label>`:""}
+  <label>Chỉ tiêu KPI<input name="mo_ta_kpi" value="${e(v.mo_ta_kpi)}" required ${sua?"":"disabled"}></label>
+  <div class="luoi">${o("chi_tieu","Mức chỉ tiêu")}${o("thuc_te","Kết quả thực tế")}${o("chat_luong","Chất lượng (0-100)",100)}${o("tien_do","Tiến độ (0-100)",100)}${o("lam_viec_nhom","Làm việc nhóm (0-100)",100)}</div>
+  <details><summary>Thang chấm điểm</summary><p>Chất lượng = tỷ lệ sản phẩm không phải làm lại. Tiến độ = tỷ lệ đầu việc đúng hạn.<br>Làm việc nhóm: 90–100 chủ động hỗ trợ; 75–89 phối hợp tốt, đôi khi phải nhắc; 60–74 cập nhật chậm, ảnh hưởng người khác; dưới 60 thường gây gián đoạn.</p></details>
+  <label>Nhận xét, dẫn chứng của quản lý<textarea name="nhan_xet" ${sua?"":"disabled"}>${e(v.nhan_xet)}</textarea></label>
+  ${sua?"<button>Lưu và tính điểm</button>":""}</form></section>
+  <section><h2>Kết quả</h2><div class="diem">${v.tong_diem??"Chưa tính"}</div><div>${e(v.xep_loai??"Chưa đánh giá")}</div>
+  <div class="thanh">${tc.map(c=>`<div style="flex:${c.trong_so}"><i style="width:${Math.min(diem[c.ma]??0,100)}%"></i>${e(c.ten)} (${c.trong_so}%): ${diem[c.ma]??"thiếu"}</div>`).join("")}</div>
+  <p>${e(v.mo_ta_kpi)}: ${v.thuc_te??"?"} / ${v.chi_tieu??"?"}</p></section>
+  <section><h2>Phản hồi ${duyet?"(đã duyệt)":""}</h2>
+  ${thieu.length?`<p>Cần bổ sung trước khi tạo phản hồi: ${thieu.join(", ")}.</p>`:""}
+  ${sua&&!thieu.length?`<button id="ai">${f?.noi_dung?"Tạo lại bản nháp":"Tạo phản hồi bằng AI"}</button>`:""}
+  ${f?.noi_dung?Object.entries(TRUONG).map(([k,t])=>`<h3>${t}</h3>${sua||hrSua?`<textarea data-k="${k}">${e(f.noi_dung[k])}</textarea>`:`<div class="van">${e(f.noi_dung[k])}</div>`}`).join(""):""}
+  ${f?.trang_thai==="tra_lai"?`<p class="nhan nhap an-in">HR góp ý: ${e(f.ghi_chu_hr)}</p>`:""}
+  ${sua&&f?.noi_dung&&!thieu.length?`<p><button class="phu" id="luu">Lưu bản nháp</button> <button id="gui">Gửi HR duyệt</button></p>`:""}
+  ${quanly&&cho?`<p>Đã gửi HR, đang chờ kiểm duyệt.</p>`:""}
+  ${hrSua?`<div class="an-in"><h3>HR kiểm tra trước khi duyệt</h3><p>Nhận xét có dẫn chứng, không theo cảm tính? Lời lẽ tôn trọng, dễ tiếp nhận? Chỉnh văn phong nhưng giữ nguyên nội dung.</p>
+  <label>Góp ý cho quản lý (bắt buộc khi trả lại)<textarea id="gy"></textarea></label>
+  <p><button class="phu" id="luu">Lưu chỉnh sửa</button> <button class="phu" id="tra">Trả lại quản lý</button> <button id="ok">Phê duyệt</button></p></div>`:""}
+  ${duyet?`<p>HR đã phê duyệt ngày ${new Date(f.ngay_duyet).toLocaleDateString("vi-VN")}. ${quanly?"":`<button id="in">Xuất PDF</button>`}</p>`:""}</section>`;
+  document.querySelectorAll("textarea").forEach(t=>t.style.height=Math.max(110,t.scrollHeight+4)+"px");
+  scrollTo(0,0);
+  if($("#goiy")) $("#goiy").onchange=ev=>{
+    const g=GOI_Y[n.chuc_danh]?.[ev.target.value]; if(!g) return;
+    const f=$("#dg").elements; f.mo_ta_kpi.value=g[0]; f.chi_tieu.value=g[1]; f.thuc_te.value=""; };
+  const lai = async () => { await danhSach(); chiTiet(id); };
+  $("#ve").onclick=danhSach;
+  if($("#in")) $("#in").onclick=()=>print();
+  if(!sua && !hrSua) return;
+  $("#dg").onsubmit=async ev=>{ ev.preventDefault();
+    const d=Object.fromEntries(new FormData(ev.target));
+    for(const k in d) if(d[k]==="") d[k]=null;
+    await q(sb.from("evaluations").upsert({...d,employee_id:id,ky:KY},{onConflict:"employee_id,ky"}));
+    if(f) await q(sb.from("feedbacks").update({noi_dung:null,ban_nhap_ai:null}).eq("id",f.id));
+    await lai(); bao("Đã lưu và tính điểm."); };
+  if($("#ai")) $("#ai").onclick=async ev=>{
+    ev.target.disabled=true; bao("AI đang soạn, vui lòng đợi.");
+    try{
+      const {data:{session}}=await sb.auth.getSession();
+      const r=await fetch("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({id:v.id})});
+      const d=await r.json(); if(!r.ok) throw new Error(d.loi);
+      await q(sb.from("feedbacks").upsert({evaluation_id:v.id,ban_nhap_ai:d,noi_dung:d},{onConflict:"evaluation_id"}));
+      await lai(); bao("Đã có bản nháp. Hãy đọc và chỉnh sửa trước khi duyệt.");
+    }catch(x){ ev.target.disabled=false; bao("Chưa tạo được phản hồi: "+x.message); } };
+  const luu=async them=>{
+    const noi_dung=Object.fromEntries([...document.querySelectorAll("[data-k]")].map(t=>[t.dataset.k,t.value]));
+    await q(sb.from("feedbacks").update({noi_dung,...them}).eq("id",f.id)); await lai(); };
+  if($("#luu")) $("#luu").onclick=async()=>{ await luu({}); bao("Đã lưu."); };
+  if($("#gui")) $("#gui").onclick=async()=>{ await luu({trang_thai:"cho_hr",ngay_gui:new Date().toISOString()}); bao("Đã gửi HR kiểm duyệt."); };
+  if($("#tra")) $("#tra").onclick=async()=>{ const g=$("#gy").value.trim(); if(!g) return bao("Hãy ghi góp ý trước khi trả lại."); await luu({trang_thai:"tra_lai",ghi_chu_hr:g}); bao("Đã trả lại quản lý."); };
+  if($("#ok")) $("#ok").onclick=async()=>{ await luu({trang_thai:"da_duyet",nguoi_duyet:me.id,ngay_duyet:new Date().toISOString()}); bao("Đã phê duyệt."); };
+}
+khoiDong();
+let soCho = null;
+setInterval(async () => {
+  if(me?.vai_tro!=="hr") return;
+  const {count} = await sb.from("feedbacks").select("id",{count:"exact",head:true}).eq("trang_thai","cho_hr");
+  if(soCho!==null && count>soCho) bao("🔔 Có đánh giá mới chờ HR duyệt. Mở mục Thông báo sau khi tải lại trang.");
+  soCho = count;
+}, 30000);
+</script>
+</body>
+</html> hiệu suất | Công ty TNHH Sao Việt Digital</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#111c33;--blue:#2f5bea;--line:#e4e8f1;--bg:#f4f6fb}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 "Be Vietnam Pro",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+header{position:sticky;top:0;z-index:5;background:var(--ink);color:#fff;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+main{max-width:1100px;margin:auto;padding:24px 16px}
+section{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:18px;overflow-x:auto;box-shadow:0 4px 18px #111c330a}
+h1,h2,h3{line-height:1.3;margin:0 0 12px}h2{font-size:1.15rem}h3{font-size:1rem;margin-top:16px}
+table{width:100%;border-collapse:collapse}th{font-size:13px;color:#5d6880}td,th{text-align:left;padding:10px;border-bottom:1px solid var(--line)}
+tbody tr:hover{background:#f7f9ff;cursor:pointer}
+label{display:block;margin-bottom:12px;font-weight:600;font-size:14px}
+input,textarea,select{width:100%;padding:10px 12px;font:inherit;border:1px solid var(--line);border-radius:9px;background:#fff;color:inherit}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--blue)}input:disabled,textarea:disabled{background:var(--bg)}
+textarea{min-height:110px}
+button{font:inherit;font-weight:600;padding:9px 16px;border:0;border-radius:9px;background:var(--blue);color:#fff;cursor:pointer}
+button.phu{background:#e9edfa;color:var(--ink)}button:disabled{opacity:.5}
+nav{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}
+.luoi{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 14px}
+.the{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:18px}.the section{margin:0}
+.so{font-size:2rem;font-weight:700}
+.cot{height:10px;background:#e9edfa;border-radius:9px;overflow:hidden}.cot i{display:block;height:100%;background:var(--blue)}
+.nhan{padding:3px 10px;border-radius:99px;background:#e9edfa;font-size:13px;white-space:nowrap}
+.nhan.ok{background:#dcf5e6;color:#11633a}.nhan.nhap{background:#fff1cc;color:#7a5200}
+.buoc{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.buoc span{padding:6px 14px;border-radius:99px;background:#e9edfa;font-size:13px}.buoc .xong{background:var(--blue);color:#fff}
+.thanh{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}.thanh div{background:#e9edfa;border-radius:8px;overflow:hidden;font-size:12px;min-width:120px}.thanh i{display:block;height:10px;background:var(--blue)}
+.diem{font-size:2.4rem;font-weight:700}.van{white-space:pre-wrap}
+#bao{position:fixed;bottom:16px;right:16px;max-width:420px;background:var(--ink);color:#fff;padding:14px;border-radius:12px;display:none;z-index:9}
+@media print{header,button,nav,#bao,.an-in,.buoc{display:none}body{background:#fff}section{border:0;padding:0;box-shadow:none}}
+.hieu{display:flex;align-items:center;gap:12px}.hieu small{display:block;font-size:11px;opacity:.85}.hieu strong{font-size:1.2rem}
+header{background:linear-gradient(100deg,#312e81,#6d28d9 55%,#db2777);box-shadow:0 6px 20px #312e8140}
+body{background:linear-gradient(160deg,#eef2ff,#fdf2f8 55%,#fff7ed) fixed}
+button{background:linear-gradient(100deg,#4f46e5,#9333ea);transition:transform .15s}button:hover{transform:translateY(-1px)}
+button.phu{background:#ede9fe;color:#3b0764}
+.the section{color:#fff;border:0;background:#4f46e5}.the section:nth-child(2){background:#047857}.the section:nth-child(3){background:#b45309}.the section:nth-child(4){background:#be185d}.the section:nth-child(5){background:#475569}
+.cot i,.thanh i{background:linear-gradient(90deg,#6366f1,#ec4899)}.buoc .xong{background:#7c3aed}
+h2{color:#3730a3}
+.dn{max-width:430px;margin:40px auto;border-top:6px solid #7c3aed;padding:30px}.dn button{width:100%}
+@media print{body{background:#fff}}
+</style>
+</head>
+<body>
+<header><div class="hieu"><svg width="46" height="46" viewBox="0 0 48 48" aria-label="Logo Sao Việt Digital"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e11d48"/><stop offset="1" stop-color="#f97316"/></linearGradient></defs><rect width="48" height="48" rx="13" fill="url(#g)"/><path d="M24 8l4.2 10.2 11 .9-8.4 7.2 2.6 10.7L24 31.200 14.6 37l2.6-10.700-8.4-7.200 11-.9z" fill="#ffd84d"/><circle cx="39" cy="10" r="3" fill="#fff"/></svg><div><small>CÔNG TY TNHH SAO VIỆT DIGITAL</small><strong>ĐÁNH GIÁ HIỆU SUẤT</strong></div></div><span id="nguoi"></span></header>
+<main id="app"></main>
+<div id="bao" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script>
+const sb = supabase.createClient("https://eyvvzopuvhfykeoljoui.supabase.co","sb_publishable_b-XVuCnCdFRqSBTY7It0yw_wuOY0Iug");
+const KY = "Q4-2026";
+const TRUONG = {diem_manh:"Điểm mạnh", can_cai_thien:"Điểm cần cải thiện", phan_hoi:"Phản hồi cho nhân viên", ke_hoach_30_60_90:"Kế hoạch 30-60-90 ngày"};
+let me, nv = [], tc = [], loc = {tu:"", pb:"", tt:"", tab:"tq"};
+const $ = s => document.querySelector(s);
+const e = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function bao(t){ const b=$("#bao"); b.textContent=t; b.style.display="block"; clearTimeout(b.t); b.t=setTimeout(()=>b.style.display="none",6000); }
+async function q(p){ const {data,error}=await p; if(error){bao("Lỗi: "+error.message); throw error;} return data; }
+const mot = x => Array.isArray(x) ? x[0] : x;
+const danhGia = n => n.evaluations.find(v => v.ky===KY);
+
+function dangNhap(){
+  $("#nguoi").textContent="";
+  $("#app").innerHTML=`<section class="dn"><h1>Đăng nhập</h1><p>Hệ thống đánh giá và phản hồi hiệu suất nhân viên.</p>
   <form id="f"><label>Email<input name="email" type="email" autocomplete="username" required></label>
   <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label><button>Đăng nhập</button></form></section>`;
   const vao = async c => { await q(sb.auth.signInWithPassword(c)); khoiDong(); };
